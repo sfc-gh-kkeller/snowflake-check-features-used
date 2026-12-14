@@ -1,0 +1,45 @@
+# created-by: snowflake-apps-create; template=nextjs-template; skill-version=1.0.0
+version: 2
+
+name: ENTITLEMENT_USAGE
+database: SECURITY_AUDIT
+schema: ENTITLEMENT_USAGE
+query_warehouse: S2
+compute_resource: SERVERLESS
+
+runtime: node
+
+label: "Entitlement Usage"
+description: "Shows which privileges, features and data each user holds and whether they actually used them, with review-only revoke scripts."
+icon: public/icon.svg
+
+install:
+  commands:
+    - ["npm", "ci", "--include=dev"]
+
+build:
+  commands:
+    - ["npm", "run", "build"]
+    # For standalone mode
+    - ["cp", "-r", ".next/static", ".next/standalone/.next/static"]
+    - ["cp", "-r", "public", ".next/standalone/public"]
+    # Avoid packaging extra node_modules since standalone includes its own
+    - ["rm", "-rf", "node_modules"]
+
+run:
+  command: ["node", ".next/standalone/server.js"]
+
+# Serverless checks this route to decide whether a new version is ready.
+health_check: /status
+
+ignore:
+  - node_modules
+  - .env*
+  - __pycache__
+  - "*.pyc"
+  - .next
+  - .git
+  - snowflake.log
+  - output
+  - "*.tsbuildinfo"
+  - screenshots

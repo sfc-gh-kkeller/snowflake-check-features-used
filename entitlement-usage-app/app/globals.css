@@ -1,0 +1,198 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* dark: utilities follow the .dark class set by components/theme-provider.tsx */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * THEMING
+ * -------
+ * Every color is a CSS variable: light values in :root, dark overrides in .dark.
+ * These are a neutral starting point, not a house style. Replace them with the
+ * app's own palette (both blocks); components, focus rings and charts follow.
+ * Use tokens (bg-card, text-muted-foreground, border, bg-chart-2...) rather than
+ * hard-coded colors so dark mode keeps working.
+ */
+
+@layer base {
+  :root {
+    --brand: #c23a22;
+
+    --background: #f3eee4;
+    --foreground: #1d1b17;
+    --card: #fbf8f2;
+    --card-foreground: #1d1b17;
+    --popover: #fbf8f2;
+    --popover-foreground: #1d1b17;
+
+    --primary: #1d1b17;
+    --primary-foreground: #f8f4ec;
+    --secondary: #e8e1d3;
+    --secondary-foreground: #1d1b17;
+    --muted: #ebe5d8;
+    --muted-foreground: #5c574c;
+    --accent: #e6dfcf;
+    --accent-foreground: #1d1b17;
+    --destructive: #b3311b;
+    --destructive-foreground: #fff8f2;
+    --border: #d8cfbd;
+    --input: #cfc5b1;
+    --ring: #c23a22;
+    --radius: 0.25rem;
+
+    --success: #3f6b4f;
+    --warning: #95600f;
+
+    --redline: #c23a22;
+    --sage: #5d8a6c;
+    --unverified: #b9b0a0;
+    --rule: #ddd3c1;
+
+    --chart-1: var(--brand);
+    --chart-2: #5d8a6c;
+    --chart-3: #b9b0a0;
+    --chart-4: #2f4858;
+    --chart-5: #95600f;
+    --chart-grid: #e2dacb;
+    --chart-axis: #6f695c;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-brand: var(--brand);
+  --color-redline: var(--redline);
+  --color-sage: var(--sage);
+  --color-unverified: var(--unverified);
+  --color-rule: var(--rule);
+  /* System font stacks by default; each app picks its own fonts (README, Designing the app). */
+  --font-sans: 'Public Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, Menlo, monospace;
+  --font-display: 'Newsreader Variable', Georgia, serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  .dark {
+    --brand: #ef6a4f;
+    --background: #15171a;
+    --foreground: #e9e4da;
+    --card: #1c1f23;
+    --card-foreground: #e9e4da;
+    --popover: #1f2226;
+    --popover-foreground: #e9e4da;
+    --primary: #e9e4da;
+    --primary-foreground: #15171a;
+    --secondary: #24282d;
+    --secondary-foreground: #e9e4da;
+    --muted: #202328;
+    --muted-foreground: #a39d90;
+    --accent: #2a2e34;
+    --accent-foreground: #e9e4da;
+    --destructive: #ef6a4f;
+    --destructive-foreground: #15171a;
+    --border: #33373d;
+    --input: #3b4047;
+    --ring: #ef6a4f;
+    --success: #7fb393;
+    --warning: #e0a548;
+    --redline: #ef6a4f;
+    --sage: #7fb393;
+    --unverified: #5a5850;
+    --rule: #2b2f34;
+    --chart-1: #ef6a4f;
+    --chart-2: #7fb393;
+    --chart-3: #5a5850;
+    --chart-4: #8fb3c9;
+    --chart-5: #e0a548;
+    --chart-grid: #2a2e33;
+    --chart-axis: #8f897d;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Motion: sections rise in once; bars grow from their baseline. Off under reduced motion. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@utility animate-rise {
+  animation: rise 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@utility animate-grow-x {
+  animation: grow-x 800ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise,
+  .animate-grow-x {
+    animation: none;
+  }
+}
+
+/* Ledger paper: faint horizontal rules behind the focal panel only. */
+.ledger-paper {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 31px,
+    var(--rule) 31px,
+    var(--rule) 32px
+  );
+}
+/* Redline: a thin red strike through unused entitlements. */
+.redline {
+  text-decoration: line-through;
+  text-decoration-color: var(--redline);
+  text-decoration-thickness: 1.5px;
+}
+.tabular {
+  font-variant-numeric: tabular-nums lining-nums;
+}
