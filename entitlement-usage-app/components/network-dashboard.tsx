@@ -2,6 +2,7 @@
 
 import { NetworkAnomalies } from '@/components/network-anomalies';
 import { NetworkClients } from '@/components/network-clients';
+import { FreshnessNote } from '@/components/freshness-note';
 import { NetworkPolicy } from '@/components/network-policy';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { useUrlState } from '@/lib/client';
@@ -34,6 +35,7 @@ export function NetworkDashboard() {
             baseline, and which allow-list entries are no longer used. Recommendations are drafts for review; nothing is
             changed.
           </p>
+          <FreshnessNote sources={['LOGIN_HISTORY', 'INGRESS_NETWORK_ACCESS_HISTORY']} />
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div role="radiogroup" aria-label="Activity window" className="inline-flex rounded-[3px] border border-foreground/70 p-0.5">

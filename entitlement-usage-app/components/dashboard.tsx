@@ -1,6 +1,7 @@
 'use client';
 
 import { ChangeOrder } from '@/components/change-order';
+import { FreshnessNote } from '@/components/freshness-note';
 import { FeaturesPanel } from '@/components/features-panel';
 import { Hero, useSummary } from '@/components/hero';
 import { StaleGrantsPanel, UnusedRolePrivilegesPanel } from '@/components/roles-panels';
@@ -10,11 +11,12 @@ import { Button } from '@/components/ui/button';
 import { UserSheet } from '@/components/user-sheet';
 import { UsersPanel } from '@/components/users-panel';
 import { getJson, useUrlState } from '@/lib/client';
-import { formatDateTime, formatRelative } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { parseWindow, WINDOWS } from '@/lib/windows';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
+import { rebuildOutcome, type RebuildOutcome, type RebuildStatus } from '@/lib/rebuild';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 
 const TABS = [
@@ -74,10 +76,47 @@ function Masthead({ windowDays, managed }: { windowDays: number; managed: boolea
   const summary = useSummary(windowDays, managed);
   const h = summary.data?.headline;
   const qc = useQueryClient();
+  // Start the rebuild task, then poll its status until this run finishes, fails or is skipped.
+  const [job, setJob] = useState<{ startedAt: string; previousRefreshedAt: string | null } | null>(null);
+  const [outcome, setOutcome] = useState<RebuildOutcome | null>(null);
   const refresh = useMutation({
-    mutationFn: () => getJson<{ ok: boolean }>('/api/refresh', { method: 'POST' }),
-    onSuccess: () => qc.invalidateQueries(),
+    mutationFn: () =>
+      getJson<{ startedAt: string; previousRefreshedAt: string | null }>('/api/refresh', { method: 'POST' }),
+    onSuccess: (d) => {
+      setOutcome(null);
+      setJob({ startedAt: d.startedAt, previousRefreshedAt: d.previousRefreshedAt });
+    },
   });
+  const status = useQuery({
+    queryKey: ['rebuild-status', job?.startedAt],
+    queryFn: () => getJson<RebuildStatus>('/api/refresh'),
+    enabled: !!job,
+    refetchInterval: 15_000,
+  });
+  useEffect(() => {
+    if (!job || !status.data) return;
+    const o = rebuildOutcome({ ...job, status: status.data });
+    if (o.kind === 'running') return;
+    setOutcome(o);
+    setJob(null);
+    if (o.kind === 'done') qc.invalidateQueries();
+  }, [job, status.data, qc]);
+  const busy = refresh.isPending || !!job;
+  const label = refresh.isPending
+    ? 'Starting…'
+    : job
+      ? 'Rebuilding…'
+      : refresh.isError
+        ? 'Could not start — retry'
+        : outcome?.kind === 'done'
+          ? 'Rebuilt just now'
+          : outcome?.kind === 'skipped'
+            ? 'Skipped: a rebuild was already running'
+            : outcome?.kind === 'failed'
+              ? 'Rebuild failed — retry'
+              : outcome?.kind === 'timeout'
+                ? 'Still running — check back later'
+                : 'Rebuild now';
 
   return (
     <header className="flex flex-col gap-5 border-b border-border pb-5 lg:flex-row lg:items-end lg:justify-between">
@@ -89,12 +128,9 @@ function Masthead({ windowDays, managed }: { windowDays: number; managed: boolea
           <Link href="/network" className="underline underline-offset-4 hover:text-foreground">
             Network and IP allow-list →
           </Link>{' '}
-          {h?.REFRESHED_AT && (
-            <span title={formatDateTime(h.REFRESHED_AT)}>
-              Data refreshed {formatRelative(h.REFRESHED_AT)}, {String(h.LOOKBACK_DAYS)}-day history.
-            </span>
-          )}
+          {h?.LOOKBACK_DAYS && <span>{String(h.LOOKBACK_DAYS)}-day history.</span>}
         </p>
+        <FreshnessNote sources={['QUERY_HISTORY', 'LOGIN_HISTORY', 'ACCESS_HISTORY']} />
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -126,12 +162,17 @@ function Masthead({ windowDays, managed }: { windowDays: number; managed: boolea
         <Button
           variant="outline"
           size="sm"
-          disabled={refresh.isPending}
+          disabled={busy}
           onClick={() => refresh.mutate()}
-          title="Rebuild the tables from ACCOUNT_USAGE now (takes a few minutes)"
+          aria-live="polite"
+          title={
+            outcome?.kind === 'failed'
+              ? outcome.message
+              : 'Fill the latency gap from INFORMATION_SCHEMA and rebuild the tables (takes a few minutes)'
+          }
         >
-          <RefreshCw className={cn('h-4 w-4', refresh.isPending && 'animate-spin')} />
-          {refresh.isPending ? 'Rebuilding… (~3 min)' : refresh.isError ? 'Refresh failed — retry' : 'Rebuild now'}
+          <RefreshCw className={cn('h-4 w-4', busy && 'animate-spin')} />
+          {label}
         </Button>
         <ThemeToggle />
       </div>

@@ -57,7 +57,13 @@ export function Hero({ windowDays, managed }: { windowDays: number; managed: boo
               <span className="text-muted-foreground">
                 <span className="tabular">{formatNumber(h?.INFERRED_UNUSED)}</span> more no-signal entitlements are
                 inferred unused, and <span className="tabular">{formatNumber(h?.CANDIDATE_UNUSED)}</span> more are
-                heuristic candidates to verify. <span className="tabular">{formatNumber(h?.STALE_ROLE_GRANTS)}</span> of{' '}
+                heuristic candidates to verify.{' '}
+                {num(h?.PENDING_UNUSED) > 0 && (
+                  <>
+                    <span className="tabular">{formatNumber(h?.PENDING_UNUSED)}</span> are pending: the holder was
+                    active after the newest object-access record.{' '}
+                  </>
+                )}<span className="tabular">{formatNumber(h?.STALE_ROLE_GRANTS)}</span> of{' '}
                 <span className="tabular">{formatNumber(h?.ROLE_GRANTS)}</span> role grants were not needed at all.
               </span>
             </>

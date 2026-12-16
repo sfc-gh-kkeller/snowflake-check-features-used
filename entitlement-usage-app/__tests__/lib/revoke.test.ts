@@ -61,3 +61,25 @@ describe('buildScript', () => {
     expect(s).toContain('STILL USED by 2');
   });
 });
+
+describe('pending (latency gap)', () => {
+  it('comments out a role revoke when the user was active after the object-access cutoff', () => {
+    const s = buildScript(
+      [{ kind: 'role_grant', user: 'U', role: 'R', lastNeeded: null, exclusivePrivileges: 2, pending: true }],
+      { windowDays: 30, generatedAt: 'now', objectAccessCutoff: '2026-12-16 09:00 UTC' },
+    );
+    expect(s).toContain('-- REVOKE ROLE "R" FROM USER "U";');
+    expect(s).toContain('PENDING');
+    expect(s).toContain('Object-level access is known up to 2026-12-16 09:00 UTC');
+  });
+  it('comments out a role privilege revoke when a member is pending', () => {
+    const s = buildScript([priv({ pendingMembers: 1 })], { windowDays: 30, generatedAt: 'now' });
+    expect(s).toContain('-- REVOKE SELECT ON TABLE');
+    expect(s).toContain('PENDING: 1 member(s)');
+  });
+  it('leaves the statement active when nothing is pending or used', () => {
+    const s = buildScript([priv({ pendingMembers: 0 })], { windowDays: 30, generatedAt: 'now' });
+    expect(s).toMatch(/^REVOKE SELECT ON TABLE/m);
+  });
+});
+

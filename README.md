@@ -45,7 +45,28 @@ Everything is derived from `SNOWFLAKE.ACCOUNT_USAGE` and stored in `SECURITY_AUD
 | `USER_AI_USAGE_HISTORY`, `CORTEX_AGENT_USAGE_HISTORY` | Whether Cortex AI features were used |
 | `LOGIN_HISTORY`, `INGRESS_NETWORK_ACCESS_HISTORY` | Client IPs, auth methods and request activity |
 
-A stored procedure rebuilds every table and a daily task runs it. The app reads the tables, so pages stay fast.
+A stored procedure rebuilds every table. Two tasks run it:
+
+| Task | Schedule | What it does |
+| --- | --- | --- |
+| `REFRESH_ENTITLEMENT_USAGE_HOURLY` | :15 past every hour | Fills the `ACCOUNT_USAGE` latency gap from `INFORMATION_SCHEMA`, then rebuilds |
+| `REFRESH_ENTITLEMENT_USAGE_DAILY` | 05:00 UTC | Fallback: rebuilds from `ACCOUNT_USAGE` only |
+
+A lock table stops the two tasks and the app's **Rebuild now** button from overlapping.
+
+### Freshness: ACCOUNT_USAGE plus INFORMATION_SCHEMA
+
+`ACCOUNT_USAGE` keeps a year of history but lags behind: about 45 minutes for query history, 2 hours for logins and grants, 3 hours for access history and 4 hours for ingress. The `INFORMATION_SCHEMA` table functions have no lag, but keep only 7 days and return at most 10,000 rows per call. The app uses both:
+
+- **History** comes from `ACCOUNT_USAGE`.
+- **The latency gap** for queries and logins is filled from `INFORMATION_SCHEMA.QUERY_HISTORY` and `LOGIN_HISTORY` and de-duplicated on query and event IDs. Those functions cannot run inside a stored procedure, so the hourly task runs the gap fill and then calls the procedure.
+- **Truncation guard:** if a gap call returns the full 10,000 rows, the gap is discarded and the page says so, rather than using partial data.
+- **Coverage check:** the login function only returns users the role may audit, so each run compares user counts against `ACCOUNT_USAGE` over an overlapping hour and warns if fewer are visible.
+- **Pending, not unused:** access history has no live equivalent. A user active after its newest record may have used objects that are not recorded yet, so their zero-use entitlements are shown as **pending**, kept out of the unused counts, and left commented out in revoke scripts.
+
+The header shows how current each feed the page uses is, which feeds are live, and any gap-fill warnings. **Rebuild now** runs the hourly task and follows it to completion: it reports done, failed (with the error), or skipped because another rebuild held the lock.
+
+To check the pending path against live data, run `sql/02_selftest_pending.sql`. It adds one synthetic live query row for a user, rebuilds, confirms that user's zero-use entitlements turn pending, then removes the row and rebuilds again. Avoid running it at :15 past the hour, when the hourly task runs.
 
 ### How "used" is decided
 
@@ -53,7 +74,7 @@ Each privilege is matched to the strongest evidence Snowflake records for it, an
 
 ## Limits worth knowing
 
-- `ACCOUNT_USAGE` lags by up to about three hours, and the tables are a snapshot from the last refresh.
+- Object access and ingress have no live source (Snowflake has no `INFORMATION_SCHEMA` equivalent of `ACCESS_HISTORY` or `INGRESS_NETWORK_ACCESS_HISTORY`), so they still lag by up to 3 and 4 hours. Users active after the object-access cut-off are marked pending instead of unused, and each page's "complete through" time only counts the feeds that page uses.
 - Privileges belong to roles, so revoking one from a role affects every member. The script lists who else still uses each privilege.
 - For privileges with no signal, an optional heuristic marks a privilege as a **candidate** when its granting role was never an active primary role. It cannot see use through roles above it (for example an ACCOUNTADMIN session), so candidates must be verified before revoking.
 - Unlisted IPs can still succeed against the service for reasons the logs do not show (other request paths, private connectivity). Do not remove allow-list entries on ingress activity alone: evaluate a candidate policy with `SNOWFLAKE.NETWORK_SECURITY.EVALUATE_CANDIDATE_NETWORK_POLICY` first. See the [network policy advisor docs](https://docs.snowflake.com/en/user-guide/network-policy-advisor).
@@ -85,7 +106,8 @@ snow app deploy --connection <connection>
 
 | Path | What it is |
 | --- | --- |
-| `sql/01_setup.sql` | Tables, privilege classification, refresh procedure, daily task |
+| `sql/01_setup.sql` | Tables, privilege classification, refresh procedure, hourly and daily tasks |
+| `sql/02_selftest_pending.sql` | Live self-test for the latency-gap (pending) path |
 | `entitlement-usage-app/` | The Next.js app and its tests (see its README for the data model and code map) |
 | `docs/screenshots/` | Redacted screenshots used in this README |
 

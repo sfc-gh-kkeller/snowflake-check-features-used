@@ -24,6 +24,21 @@ export function userTypeFilter(includeManaged: boolean, alias = 'u'): string {
 /** Category set counted as "revocable surface": features and data access with a usage signal. */
 export const MEASURED = `CATEGORY IN ('FEATURE', 'DATA ACCESS') AND CONFIDENCE <> 'NONE'`;
 
+/**
+ * Zero uses that we can trust. A holder active after ACCESS_HISTORY's newest record
+ * (GAP_ACTIVE) may have used objects we cannot see yet, so their zero is "pending", not unused.
+ */
+export function unusedPredicate(col: string, alias = ''): string {
+  const p = alias ? `${alias}.` : '';
+  return `${p}${col} = 0 AND NOT COALESCE(${p}GAP_ACTIVE, FALSE)`;
+}
+
+/** Zero uses for a holder who was active during the ACCESS_HISTORY latency gap. */
+export function pendingPredicate(col: string, alias = ''): string {
+  const p = alias ? `${alias}.` : '';
+  return `${p}${col} = 0 AND COALESCE(${p}GAP_ACTIVE, FALSE)`;
+}
+
 /** Column in USER_ENTITLEMENT_USAGE flagging a no-signal entitlement inferred unused for a window. */
 export function inferredColumn(window: number): string {
   return `INFERRED_UNUSED_${window}D`;

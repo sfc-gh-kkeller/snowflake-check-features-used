@@ -32,6 +32,7 @@ const CATEGORIES = [
 const STATUSES = [
   ['unused', 'Unused'],
   ['used', 'Used'],
+  ['pending', 'Pending'],
   ['unverifiable', 'No signal'],
   ['all', 'All'],
 ] as const;
@@ -227,7 +228,7 @@ export function UserSheet({ windowDays }: { windowDays: number }) {
                     <TableBody>
                       {data.entitlements.map((e) => {
                         const id = String(e.ENTITLEMENT_ID);
-                        const unused = num(e.USES_WINDOW) === 0 && e.SIGNAL !== 'NONE';
+                        const unused = num(e.USES_WINDOW) === 0 && e.SIGNAL !== 'NONE' && e.SIGNAL !== 'PENDING';
                         const canSelect = e.PRIVILEGE !== 'OWNERSHIP';
                         return (
                           <TableRow key={id}>

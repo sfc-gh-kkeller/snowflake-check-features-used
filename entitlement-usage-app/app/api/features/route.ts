@@ -1,4 +1,4 @@
-import { errorResponse, SCHEMA, userTypeFilter } from '@/lib/api';
+import { errorResponse, SCHEMA, unusedPredicate, userTypeFilter } from '@/lib/api';
 import { snowflake } from '@/lib/snowflake';
 import { parseWindow, usesColumn } from '@/lib/windows';
 
@@ -41,7 +41,7 @@ export async function GET(request: Request) {
               COUNT(DISTINCT e.USER_NAME) AS HOLDERS,
               COUNT(DISTINCT IFF(e.${col} > 0, e.USER_NAME, NULL)) AS USERS_USED,
               COUNT(*) AS ENTITLEMENTS,
-              COUNT_IF(e.${col} = 0) AS ENTITLEMENTS_UNUSED,
+              COUNT_IF(${unusedPredicate(col, 'e')}) AS ENTITLEMENTS_UNUSED,
               MAX(e.LAST_USED_DATE) AS LAST_USED
        FROM ${SCHEMA}.USER_ENTITLEMENT_USAGE e
        JOIN ${SCHEMA}.USERS u ON u.USER_NAME = e.USER_NAME

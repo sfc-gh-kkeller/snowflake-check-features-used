@@ -43,8 +43,10 @@ export async function POST(request: Request) {
     if (roleGrantRefs.length) {
       const { rows } = await snowflake.query<Record<string, string | null>>(
         `WITH req(U, R) AS (SELECT COLUMN1, COLUMN2 FROM VALUES ${placeholders(roleGrantRefs.length, 2)})
-         SELECT r.USER_NAME, r.ROLE_NAME, r.LAST_NEEDED_DATE, r.PRIVILEGES_EXCLUSIVE
+         SELECT r.USER_NAME, r.ROLE_NAME, r.LAST_NEEDED_DATE, r.PRIVILEGES_EXCLUSIVE,
+                IFF(g.USER_NAME IS NULL, 0, 1) AS PENDING
          FROM req JOIN ${SCHEMA}.USER_ROLE_USAGE r ON r.USER_NAME = req.U AND r.ROLE_NAME = req.R
+         LEFT JOIN ${SCHEMA}.GAP_ACTIVE_USERS g ON g.USER_NAME = r.USER_NAME
          ORDER BY 1, 2`,
         { binds: roleGrantRefs.flatMap((g) => [g.user, g.role]) },
       );
@@ -55,6 +57,7 @@ export async function POST(request: Request) {
           role: r.ROLE_NAME as string,
           lastNeeded: r.LAST_NEEDED_DATE,
           exclusivePrivileges: Number(r.PRIVILEGES_EXCLUSIVE ?? 0),
+          pending: Number(r.PENDING ?? 0) > 0,
         });
       }
     }
@@ -93,10 +96,19 @@ export async function POST(request: Request) {
             AND EQUAL_NULL(u.OBJECT_FQN, req.OBJECT_FQN)
            WHERE u.${col} > 0 AND u.USER_NAME <> req.EXCLUDE_USER
            GROUP BY 1, 2, 3, 4, 5
+         ),
+         -- Members (including the requester) active after ACCESS_HISTORY's newest record.
+         pend AS (
+           SELECT req.ROLE_KEY, req.PRIVILEGE, req.GRANTED_ON, req.OBJECT_FQN, req.EXCLUDE_USER,
+                  COUNT(DISTINCT er.USER_NAME) AS PENDING_MEMBERS
+           FROM req
+           JOIN ${SCHEMA}.USER_EFFECTIVE_ROLES er ON er.ROLE_KEY = req.ROLE_KEY
+           JOIN ${SCHEMA}.GAP_ACTIVE_USERS g ON g.USER_NAME = er.USER_NAME
+           GROUP BY 1, 2, 3, 4, 5
          )
          SELECT DISTINCT rp.ROLE_KEY, rp.ROLE_TYPE, rp.PRIVILEGE, rp.GRANTED_ON, rp.RAW_NAME,
                 rp.TABLE_CATALOG, rp.TABLE_SCHEMA, rp.MEMBER_USERS, rp.LAST_USED_BY_ANY_MEMBER,
-                COALESCE(used.USED_BY, 0) AS USED_BY
+                COALESCE(used.USED_BY, 0) AS USED_BY, COALESCE(pend.PENDING_MEMBERS, 0) AS PENDING_MEMBERS
          FROM req
          JOIN ${SCHEMA}.ROLE_PRIVILEGE_USAGE rp
            ON rp.ROLE_KEY = req.ROLE_KEY AND rp.PRIVILEGE = req.PRIVILEGE AND rp.GRANTED_ON = req.GRANTED_ON
@@ -104,6 +116,9 @@ export async function POST(request: Request) {
          LEFT JOIN used
            ON used.ROLE_KEY = req.ROLE_KEY AND used.PRIVILEGE = req.PRIVILEGE AND used.GRANTED_ON = req.GRANTED_ON
           AND EQUAL_NULL(used.OBJECT_FQN, req.OBJECT_FQN) AND used.EXCLUDE_USER = req.EXCLUDE_USER
+         LEFT JOIN pend
+           ON pend.ROLE_KEY = req.ROLE_KEY AND pend.PRIVILEGE = req.PRIVILEGE AND pend.GRANTED_ON = req.GRANTED_ON
+          AND EQUAL_NULL(pend.OBJECT_FQN, req.OBJECT_FQN) AND pend.EXCLUDE_USER = req.EXCLUDE_USER
          ORDER BY 1, 3, 4, 5`,
         {
           binds: privRefs.flatMap((p) => [p.roleKey, p.privilege, p.grantedOn, p.objectFqn ?? '', p.excludeUser]),
@@ -122,18 +137,22 @@ export async function POST(request: Request) {
           memberUsers: Number(r.MEMBER_USERS ?? 0),
           lastUsedByAnyMember: r.LAST_USED_BY_ANY_MEMBER,
           usedInWindowBy: Number(r.USED_BY ?? 0),
+          pendingMembers: Number(r.PENDING_MEMBERS ?? 0),
         });
       }
     }
 
-    const meta = await snowflake.query<{ ACCOUNT: string; NOW: string }>(
+    const meta = await snowflake.query<{ ACCOUNT: string; NOW: string; CUTOFF: string | null }>(
       `SELECT CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME() AS ACCOUNT,
-              TO_CHAR(CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP()), 'YYYY-MM-DD HH24:MI') AS NOW`,
+              TO_CHAR(CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP()), 'YYYY-MM-DD HH24:MI') AS NOW,
+              (SELECT TO_CHAR(CONVERT_TIMEZONE('UTC', MAX(ACCOUNT_USAGE_NEWEST)), 'YYYY-MM-DD HH24:MI') || ' UTC'
+               FROM ${SCHEMA}.SOURCE_FRESHNESS WHERE SOURCE = 'ACCESS_HISTORY') AS CUTOFF`,
     );
     const script = buildScript(items, {
       windowDays: window,
       generatedAt: meta.rows[0]?.NOW ?? new Date().toISOString(),
       account: meta.rows[0]?.ACCOUNT,
+      objectAccessCutoff: meta.rows[0]?.CUTOFF ?? null,
     });
     return Response.json({ script, statements: items.length });
   } catch (e) {

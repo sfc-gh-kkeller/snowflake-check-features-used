@@ -52,11 +52,13 @@ const CONFIDENCE_STYLE: Record<string, string> = {
   NONE: 'text-muted-foreground border-dashed border-border',
   INFERRED: 'text-redline border-redline/40 border-dashed',
   CANDIDATE: 'text-redline/80 border-redline/25 border-dotted',
+  PENDING: 'text-warning border-warning/40 border-dashed',
 };
 const LABEL: Record<string, string> = {
   NONE: 'no signal',
   INFERRED: 'inferred',
   CANDIDATE: 'candidate',
+  PENDING: 'pending',
 };
 const CONFIDENCE_HELP: Record<string, string> = {
   HIGH: 'Usage is recorded per object in ACCESS_HISTORY / QUERY_HISTORY.',
@@ -67,6 +69,8 @@ const CONFIDENCE_HELP: Record<string, string> = {
     'No per-user signal. Inferred unused: no session activated a role that grants it in this window (including inherited use), and the user had no secondary-role sessions.',
   CANDIDATE:
     'Heuristic only. The granting role was not an active primary role in this window, but roles above it may have used it. Verify before revoking.',
+  PENDING:
+    'No recorded use yet, but the user was active after the newest object-access record (ACCOUNT_USAGE lags up to 3 hours). Not counted as unused.',
 };
 
 export function Confidence({ value }: { value: string | null | undefined }) {

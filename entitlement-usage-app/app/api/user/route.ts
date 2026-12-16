@@ -1,4 +1,4 @@
-import { candidateColumn, errorResponse, inferredColumn, SCHEMA } from '@/lib/api';
+import { candidateColumn, errorResponse, inferredColumn, pendingPredicate, SCHEMA, unusedPredicate } from '@/lib/api';
 import { snowflake } from '@/lib/snowflake';
 import { parseWindow, usesColumn } from '@/lib/windows';
 
@@ -25,8 +25,9 @@ export async function GET(request: Request) {
   const statusFilter =
     status === 'used' ? `${col} > 0`
     : status === 'unverifiable' ? `CONFIDENCE = 'NONE'`
+    : status === 'pending' ? `CONFIDENCE <> 'NONE' AND ${pendingPredicate(col)}`
     : status === 'all' ? 'TRUE'
-    : `${col} = 0 AND CONFIDENCE <> 'NONE'`;
+    : `${unusedPredicate(col)} AND CONFIDENCE <> 'NONE'`;
   const page = Math.max(0, Math.min(1000, Number(url.searchParams.get('page')) || 0));
 
   if (!name) return Response.json({ error: 'Missing user name.' }, { status: 400 });
@@ -46,7 +47,8 @@ export async function GET(request: Request) {
         `SELECT CATEGORY,
                 COUNT(*) AS TOTAL,
                 COUNT_IF(CONFIDENCE <> 'NONE' AND ${col} > 0) AS USED,
-                COUNT_IF(CONFIDENCE <> 'NONE' AND ${col} = 0) AS UNUSED,
+                COUNT_IF(CONFIDENCE <> 'NONE' AND ${unusedPredicate(col)}) AS UNUSED,
+                COUNT_IF(CONFIDENCE <> 'NONE' AND ${pendingPredicate(col)}) AS PENDING,
                 COUNT_IF(CONFIDENCE = 'NONE' AND NOT ${inferredColumn(window)}) AS UNVERIFIABLE,
                 COUNT_IF(CONFIDENCE = 'NONE' AND ${inferredColumn(window)}) AS INFERRED
          FROM ${SCHEMA}.USER_ENTITLEMENT_USAGE WHERE USER_NAME = ? GROUP BY 1`,
@@ -56,6 +58,7 @@ export async function GET(request: Request) {
         `SELECT ENTITLEMENT_ID::VARCHAR AS ENTITLEMENT_ID, PRIVILEGE, GRANTED_ON, OBJECT_FQN, RAW_NAME, CATEGORY,
                 FEATURE_NAME, CONFIDENCE, EVIDENCE_METHOD,
                 CASE
+                  WHEN CONFIDENCE <> 'NONE' AND ${pendingPredicate(col)} THEN 'PENDING'
                   WHEN CONFIDENCE <> 'NONE' THEN CONFIDENCE
                   WHEN ${inferredColumn(window)} THEN 'INFERRED'
                   WHEN ${candidateColumn(window)} THEN 'CANDIDATE'

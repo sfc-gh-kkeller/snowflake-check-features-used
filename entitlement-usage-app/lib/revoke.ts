@@ -13,6 +13,8 @@ export type RoleGrantItem = {
   role: string;
   lastNeeded: string | null;
   exclusivePrivileges: number;
+  /** The user was active after ACCESS_HISTORY's newest record; recent object use is not visible yet. */
+  pending?: boolean;
 };
 
 export type RolePrivilegeItem = {
@@ -28,6 +30,8 @@ export type RolePrivilegeItem = {
   lastUsedByAnyMember: string | null;
   /** Users in this role that used the privilege inside the window (excluding the requester, if any). */
   usedInWindowBy: number;
+  /** Members (excluding the requester) active after ACCESS_HISTORY's newest record. */
+  pendingMembers?: number;
 };
 
 export type ScriptItem = RoleGrantItem | RolePrivilegeItem;
@@ -150,12 +154,18 @@ export function statementFor(item: ScriptItem): { sql: string | null; notes: str
 }
 
 /** Render the full script. Items still used by other members in the window stay commented out. */
-export function buildScript(items: ScriptItem[], opts: { windowDays: number; generatedAt: string; account?: string }): string {
+export function buildScript(
+  items: ScriptItem[],
+  opts: { windowDays: number; generatedAt: string; account?: string; objectAccessCutoff?: string | null },
+): string {
   const lines: string[] = [
     '-- ============================================================================',
     '-- Least-privilege review script (REVIEW BEFORE RUNNING — nothing was executed)',
     `-- Generated ${opts.generatedAt} UTC${opts.account ? ` for ${opts.account}` : ''}`,
-    `-- Usage window: last ${opts.windowDays} days (SNOWFLAKE.ACCOUNT_USAGE, up to ~3h latency)`,
+    `-- Usage window: last ${opts.windowDays} days (ACCOUNT_USAGE, plus live INFORMATION_SCHEMA for the latency gap)`,
+    ...(opts.objectAccessCutoff
+      ? [`-- Object-level access is known up to ${opts.objectAccessCutoff}; later activity is not yet attributed.`]
+      : []),
     '-- Rollback: each REVOKE can be reversed with the matching GRANT.',
     '-- ============================================================================',
     '',
@@ -169,16 +179,19 @@ export function buildScript(items: ScriptItem[], opts: { windowDays: number; gen
     lines.push('-- Role grants not needed by the user in the window', '');
     for (const item of roleGrants) {
       const { sql, notes } = statementFor(item);
+      if (item.pending && sql) notes.unshift('PENDING: user active after the newest object-access record — left commented out');
       lines.push(`-- ${item.user} ← ${item.role}: ${notes.join('; ')}`);
-      lines.push(sql ?? '-- (skipped)', '');
+      lines.push(sql ? (item.pending ? `-- ${sql}` : sql) : '-- (skipped)', '');
     }
   }
   if (privs.length) {
     lines.push('-- Privileges no member of the role used in the window', '');
     for (const item of privs) {
       const { sql, notes } = statementFor(item);
-      const blocked = item.usedInWindowBy > 0;
-      if (blocked) notes.unshift(`STILL USED by ${item.usedInWindowBy} other member(s) in the window — left commented out`);
+      const blocked = item.usedInWindowBy > 0 || (item.pendingMembers ?? 0) > 0;
+      if ((item.pendingMembers ?? 0) > 0)
+        notes.unshift(`PENDING: ${item.pendingMembers} member(s) active after the newest object-access record — left commented out`);
+      if (item.usedInWindowBy > 0) notes.unshift(`STILL USED by ${item.usedInWindowBy} other member(s) in the window — left commented out`);
       lines.push(`-- ${item.roleKey}: ${item.privilege} on ${item.grantedOn}${item.rawName ? ` ${item.rawName}` : ''}`);
       lines.push(`--   ${notes.join('; ')}`);
       lines.push(sql ? (blocked ? `-- ${sql}` : sql) : '-- (skipped)', '');

@@ -1,4 +1,4 @@
-import { errorResponse, MEASURED, SCHEMA, userTypeFilter } from '@/lib/api';
+import { errorResponse, MEASURED, SCHEMA, unusedPredicate, userTypeFilter } from '@/lib/api';
 import { snowflake } from '@/lib/snowflake';
 import { parseWindow, usesColumn } from '@/lib/windows';
 
@@ -29,11 +29,11 @@ export async function GET(request: Request) {
          SELECT USER_NAME,
                 COUNT(*) AS ENTITLEMENTS,
                 COUNT_IF(${MEASURED}) AS MEASURED,
-                COUNT_IF(${MEASURED} AND ${col} = 0) AS UNUSED,
+                COUNT_IF(${MEASURED} AND ${unusedPredicate(col)}) AS UNUSED,
                 COUNT_IF(CATEGORY = 'DATA ACCESS' AND CONFIDENCE <> 'NONE') AS DATA_TOTAL,
-                COUNT_IF(CATEGORY = 'DATA ACCESS' AND CONFIDENCE <> 'NONE' AND ${col} = 0) AS DATA_UNUSED,
+                COUNT_IF(CATEGORY = 'DATA ACCESS' AND CONFIDENCE <> 'NONE' AND ${unusedPredicate(col)}) AS DATA_UNUSED,
                 COUNT_IF(CATEGORY = 'FEATURE' AND CONFIDENCE <> 'NONE') AS FEATURE_TOTAL,
-                COUNT_IF(CATEGORY = 'FEATURE' AND CONFIDENCE <> 'NONE' AND ${col} = 0) AS FEATURE_UNUSED,
+                COUNT_IF(CATEGORY = 'FEATURE' AND CONFIDENCE <> 'NONE' AND ${unusedPredicate(col)}) AS FEATURE_UNUSED,
                 MAX(LAST_USED_DATE) AS LAST_USED
          FROM ${SCHEMA}.USER_ENTITLEMENT_USAGE GROUP BY 1
        ),

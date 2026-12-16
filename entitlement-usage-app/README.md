@@ -13,7 +13,7 @@ A second page, **Network** (`/network`), profiles client IPs, flags anomalies ag
 
 ## Data model
 
-Everything lives in `SECURITY_AUDIT.ENTITLEMENT_USAGE` and is built by [`../sql/01_setup.sql`](../sql/01_setup.sql). The procedure `REFRESH_ENTITLEMENT_USAGE()` rebuilds every table. The task `REFRESH_ENTITLEMENT_USAGE_DAILY` runs it at 05:00 UTC; the app's **Rebuild now** button calls it on demand (about 3 minutes on a Small warehouse).
+Everything lives in `SECURITY_AUDIT.ENTITLEMENT_USAGE` and is built by [`../sql/01_setup.sql`](../sql/01_setup.sql). The procedure `REFRESH_ENTITLEMENT_USAGE()` rebuilds every table. `REFRESH_ENTITLEMENT_USAGE_HOURLY` first fills the `ACCOUNT_USAGE` latency gap from `INFORMATION_SCHEMA` and then calls it; `REFRESH_ENTITLEMENT_USAGE_DAILY` (05:00 UTC) is an `ACCOUNT_USAGE`-only fallback. The app's **Rebuild now** button runs the hourly task (a few minutes on a Small warehouse).
 
 | Table | Grain | What it holds |
 | --- | --- | --- |
@@ -35,6 +35,12 @@ Everything lives in `SECURITY_AUDIT.ENTITLEMENT_USAGE` and is built by [`../sql/
 | `IP_USER_PROFILE` | IP × user | First and last seen, auth factors and clients per user from each IP |
 | `NETWORK_ANOMALIES` | event | Failed-login bursts, new IP, new auth factor, new client, dormant user returned |
 | `NETWORK_CONFIG` | — | Anomaly thresholds: recent window (7 days), burst size (5 failures per hour) |
+| `QUERY_GAP`, `LOGIN_GAP` | query / login event | Rows newer than `ACCOUNT_USAGE`, fetched live by the hourly task from `INFORMATION_SCHEMA` |
+| `GAP_FILL_STATUS` | source | What the last gap fill fetched, whether it was truncated, its coverage check and any error |
+| `QH_ALL` | query | `ACCOUNT_USAGE` query history plus `QUERY_GAP`, de-duplicated on `QUERY_ID` |
+| `GAP_ACTIVE_USERS` | user | Users active after the newest `ACCESS_HISTORY` record; their zero-use rows are pending |
+| `SOURCE_FRESHNESS` | source | How far each feed reaches, from `ACCOUNT_USAGE` and live |
+| `REFRESH_LOCK` | — | Stops overlapping rebuilds |
 | `CONFIG`, `REFRESH_LOG` | — | Lookback (default 180 days) and refresh metadata |
 
 ### How "used" is decided
@@ -57,7 +63,7 @@ Privileges are matched by user, not by role, so use through secondary roles coun
 
 ### Limitations
 
-- `ACCOUNT_USAGE` lags by up to about 3 hours and keeps one year of history; the lookback is set in `CONFIG` (180 days).
+- `ACCOUNT_USAGE` lags 45 minutes to 4 hours depending on the view and keeps one year; the lookback is set in `CONFIG` (180 days). Queries and logins are gap-filled live; object access and ingress are not, so users active after the object-access cut-off are marked pending instead of unused.
 - Some privileges leave no per-user trail (`NO_SIGNAL`). They are shown but never proposed for revocation.
 - Revoking a privilege from a role affects every member. The script lists who else used it in the window and leaves those statements commented out.
 - OWNERSHIP cannot be revoked (only transferred), and PUBLIC cannot be revoked from a user.
@@ -90,7 +96,8 @@ Never run `node .next/standalone/server.js` locally: it serves no static assets.
 - `app/api/roles`: stale role grants (`view=grants`) and role privileges no member used (`view=privileges`)
 - `app/api/features`: feature holders versus users
 - `app/api/script`: builds the REVOKE script (`lib/revoke.ts`, unit-tested in `__tests__/lib/revoke.test.ts`)
-- `app/api/refresh`: calls the refresh procedure
+- `app/api/refresh`: POST starts the hourly task (gap fill, then rebuild); GET reports the run's state so the button can follow it (`lib/rebuild.ts`, unit-tested)
+- `app/api/freshness`: how current each feed is (`lib/freshness.ts`, unit-tested)
 - `app/api/network/ips`, `network/ip`: active IPs and the users behind one IP
 - `app/api/network/anomalies`: anomaly events and counts per rule
 - `app/api/network/policy`: allow-list entries classified by activity (`lib/policy-logic.ts`, `lib/cidr.ts`)
